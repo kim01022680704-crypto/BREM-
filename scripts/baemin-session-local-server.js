@@ -29,7 +29,7 @@ const {
 } = require('../server/baemin-delivery-hosts');
 const LOGIN_WAIT_MS = 15 * 60 * 1000;
 const POLL_MS = 2000;
-const SERVER_VERSION = '20260819look8';
+const SERVER_VERSION = '20261202rrn3';
 const SCRIPT_PATH = __filename;
 const SCHEDULER_TICK_MS = 30 * 1000;
 const HEARTBEAT_MS = 30 * 1000;
@@ -58,6 +58,7 @@ const {
   stringifyErrorValue
 } = require('../server/baemin-error-format');
 const { probeBaeminNetwork } = require('../server/baemin-network-probe');
+const { exportBaeminRiderResidents } = require('../server/baemin-rider-resident-export');
 const { buildBizMenuDateRanges, computeBizHistoryCollectRange } = require('../server/baemin-settlement-week');
 
 function readJsonBody(req) {
@@ -136,6 +137,16 @@ function clearBaeminAuthRequired() {
 }
 let lastRunSlotKey = null;
 let collectRunning = false;
+let residentExportRunning = false;
+let residentExportJob = {
+  phase: 'idle',
+  message: '',
+  done: 0,
+  total: 0,
+  found: 0,
+  rows: null,
+  wipeTimer: null
+};
 let shutdownRequested = false;
 let morningRunRunning = false;
 /** 부팅 후 status-loop 자동 재개 여부 (항상 켜진 운영용) */
@@ -2157,6 +2168,7 @@ async function refreshApiDiscoveryBeforeCollect(context, collectDate) {
 }
 
 async function navigateToSafeLandingPage(context) {
+  if (residentExportRunning) return;
   if (!isContextAlive(context)) return;
   const tabs = scanBrowserTabs(context);
   const page = tabs.page;
@@ -2523,6 +2535,9 @@ const server = http.createServer(async (req, res) => {
         collectDaily: true,
         collectRider: true,
         collectDelivery: true,
+        riderResidentExcel: true,
+        riderResidentAllRegions: true,
+        riderResidentTaxFill: true,
         sessionRefresh: true,
         applyErp: true,
         statusLoop: true,
@@ -2578,6 +2593,113 @@ const server = http.createServer(async (req, res) => {
         browser: getBrowserHealth()
       });
     }
+  }
+
+  if (url.pathname === '/rider-resident/export' && req.method === 'GET') {
+    return sendJsonWithCors(req, res, 200, {
+      ok: true,
+      phase: residentExportJob.phase,
+      message: residentExportJob.message || '',
+      done: residentExportJob.done || 0,
+      total: residentExportJob.total || 0,
+      found: residentExportJob.found || 0
+    });
+  }
+
+  if (url.pathname === '/rider-resident/result' && req.method === 'GET') {
+    if (residentExportJob.phase !== 'done' || !Array.isArray(residentExportJob.rows)) {
+      return sendJsonWithCors(req, res, 409, {
+        ok: false,
+        message: residentExportJob.message || '받을 주민번호 엑셀이 없습니다. 버튼을 다시 누르세요.'
+      });
+    }
+    const rows = residentExportJob.rows;
+    residentExportJob.rows = null;
+    if (residentExportJob.wipeTimer) {
+      clearTimeout(residentExportJob.wipeTimer);
+      residentExportJob.wipeTimer = null;
+    }
+    return sendJsonWithCors(req, res, 200, {
+      ok: true,
+      rows,
+      found: residentExportJob.found || 0,
+      total: residentExportJob.total || rows.length,
+      message: residentExportJob.message || ''
+    });
+  }
+
+  if (url.pathname === '/rider-resident/export' && req.method === 'POST') {
+    if (residentExportRunning) {
+      return sendJsonWithCors(req, res, 200, {
+        ok: true,
+        already: true,
+        message: residentExportJob.message || '주민번호를 읽는 중입니다.'
+      });
+    }
+    if (collectRunning || statusLoop.active) {
+      return sendJsonWithCors(req, res, 409, {
+        ok: false,
+        message: '배민 수집이 진행 중입니다. 수집이 끝난 뒤 주민번호 엑셀을 누르세요.'
+      });
+    }
+    if (!isContextAlive(activeContext)) {
+      return sendJsonWithCors(req, res, 409, {
+        ok: false,
+        message: 'Playwright 브라우저가 없습니다. [브라우저 열기/세션 유지] 후 로그인하세요.'
+      });
+    }
+    const tabs = scanBrowserTabs(activeContext);
+    const page = tabs.page;
+    if (!page || page.isClosed() || tabs.bestScore < 10) {
+      return sendJsonWithCors(req, res, 409, {
+        ok: false,
+        message: '로그인된 배민 화면이 없습니다. [브라우저 열기/세션 유지] 후 로그인하세요.'
+      });
+    }
+    if (residentExportJob.wipeTimer) {
+      clearTimeout(residentExportJob.wipeTimer);
+      residentExportJob.wipeTimer = null;
+    }
+    residentExportRunning = true;
+    collectRunning = true;
+    residentExportJob = {
+      phase: 'running',
+      message: '원천세 파일을 확인하는 중…',
+      done: 0,
+      total: 0,
+      found: 0,
+      rows: null,
+      wipeTimer: null
+    };
+    exportBaeminRiderResidents(page, {
+      onProgress: progress => {
+        residentExportJob.phase = 'running';
+        residentExportJob.message = progress?.message || residentExportJob.message;
+        residentExportJob.done = Number(progress?.done || 0);
+        residentExportJob.total = Number(progress?.total || 0);
+        residentExportJob.found = Number(progress?.found || 0);
+      }
+    }).then(result => {
+      residentExportJob.phase = 'done';
+      residentExportJob.message = result.message || '원천세 파일에 반영했습니다.';
+      residentExportJob.done = result.total || 0;
+      residentExportJob.total = result.total || 0;
+      residentExportJob.found = result.filled || 0;
+      residentExportJob.rows = null;
+    }).catch(error => {
+      residentExportJob.phase = 'error';
+      residentExportJob.message = formatError(error);
+      residentExportJob.rows = null;
+      console.warn(`[BREM][rider-resident] failed | ${residentExportJob.message}`);
+    }).finally(() => {
+      residentExportRunning = false;
+      collectRunning = false;
+    });
+    return sendJsonWithCors(req, res, 200, {
+      ok: true,
+      started: true,
+      message: '원천세 파일의 빈 주민번호를 채웁니다. 서버에는 저장하지 않습니다.'
+    });
   }
 
   if (url.pathname === '/browser/recover' && req.method === 'POST') {

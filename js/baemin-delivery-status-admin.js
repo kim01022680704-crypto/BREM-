@@ -63,6 +63,7 @@
       timer: null
     },
     riderLiveSyncRunning: false,
+    residentExportRunning: false,
     crawlOperatorAllowed: false,
     crawlRuntimePollTimer: null,
     crawlRuntime: {
@@ -3650,9 +3651,11 @@
     const loopStartBtn = $('baeminStatusAutoLoopStartBtn');
     const loopStopBtn = $('baeminStatusAutoLoopStopBtn');
     const riderLiveSyncBtn = $('baeminRiderLiveSyncBtn');
+    const residentExcelBtn = $('baeminRiderResidentExcelBtn');
     const loopActive = Boolean(state.statusAutoLoop?.active);
     const riderSyncing = Boolean(state.riderLiveSyncRunning);
-    const localCollecting = Boolean(state.localAutoCollect?.collectRunning || state.collecting || loopActive || riderSyncing);
+    const residentExporting = Boolean(state.residentExportRunning);
+    const localCollecting = Boolean(state.localAutoCollect?.collectRunning || state.collecting || loopActive || riderSyncing || residentExporting);
 
     if (fullBtn) {
       fullBtn.disabled = state.loading || localCollecting || !state.localServerRunning;
@@ -3672,6 +3675,10 @@
     }
     if (browserBtn) {
       browserBtn.disabled = state.loading || localCollecting || !state.localServerRunning;
+    }
+    if (residentExcelBtn) {
+      residentExcelBtn.disabled = state.loading || localCollecting || !state.localServerRunning;
+      residentExcelBtn.textContent = residentExporting ? '주민번호 수집 중…' : '주민번호 수집';
     }
     if (shutdownBtn) {
       shutdownBtn.disabled = state.loading || localCollecting || !state.localServerRunning;
@@ -4557,6 +4564,64 @@
       return;
     }
     showToast(result.message || 'Playwright 브라우저를 열었습니다.');
+  }
+
+  async function downloadRiderResidentExcel() {
+    if (state.residentExportRunning || state.loading || state.collecting || state.statusAutoLoop?.active) {
+      if (state.statusAutoLoop?.active) showToast('배민현황 자동수집 중에는 주민번호 엑셀을 받을 수 없습니다.');
+      return;
+    }
+    const local = await fetchLocalHealth(state.config, null);
+    state.localServerRunning = local.running;
+    if (!local.running) {
+      showToast('로컬 세션 서버가 실행 중이 아닙니다. npm run baemin:session-server 를 실행하세요.');
+      updateActionButtons();
+      return;
+    }
+    if (!local.features || local.features.riderResidentTaxFill !== true) {
+      showToast('원천세 파일에 넣는 버전은 세션 서버 재시작 후 사용할 수 있습니다. scripts\\restart-baemin-session-server.bat');
+      return;
+    }
+    if (!window.confirm('원천세신고_2026-10.xlsx 의 빈 주민번호만 배민ID로 채웁니다.\n이미 있는 번호는 바꾸지 않고, 서버·DB에는 저장하지 않습니다.\n엑셀에서 그 파일을 닫아 두었는지 확인하세요. 계속할까요?')) return;
+
+    const statusEl = $('baeminRiderResidentExcelStatus');
+    state.residentExportRunning = true;
+    updateActionButtons();
+    if (statusEl) statusEl.textContent = '원천세 파일을 확인하는 중…';
+    const started = await callLocalServer('/rider-resident/export', { method: 'POST', timeoutMs: 30000 });
+    if (!started.ok) {
+      state.residentExportRunning = false;
+      updateActionButtons();
+      if (statusEl) statusEl.textContent = '';
+      showToast(started.message || '주민번호 엑셀을 시작하지 못했습니다.');
+      return;
+    }
+
+    const deadline = Date.now() + 45 * 60 * 1000;
+    try {
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        const status = await callLocalServer('/rider-resident/export', { method: 'GET', timeoutMs: 15000 });
+        if (!status.ok) {
+          showToast(status.message || '주민번호 조회 상태를 확인하지 못했습니다.');
+          return;
+        }
+        if (statusEl && status.message) statusEl.textContent = status.message;
+        if (status.phase === 'error') {
+          showToast(status.message || '주민번호를 읽지 못했습니다.');
+          return;
+        }
+        if (status.phase === 'done') {
+          if (statusEl) statusEl.textContent = status.message || '원천세 파일에 반영했습니다.';
+          showToast(status.message || '원천세 파일에 반영했습니다.');
+          return;
+        }
+      }
+      showToast('주민번호 조회가 45분을 넘겼습니다. 세션 서버 창을 확인하세요.');
+    } finally {
+      state.residentExportRunning = false;
+      updateActionButtons();
+    }
   }
 
   async function runCollectRequest(options = {}) {
@@ -7859,6 +7924,10 @@
 
     $('baeminBrowserOpenBtn')?.addEventListener('click', () => {
       void openLocalBrowser();
+    });
+
+    $('baeminRiderResidentExcelBtn')?.addEventListener('click', () => {
+      void downloadRiderResidentExcel();
     });
 
     $('baeminFullCollectBtn')?.addEventListener('click', () => {
