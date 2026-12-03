@@ -109,6 +109,27 @@
     return short || raw;
   }
 
+  /** 매장명 기준 119 / 이글스. 선택 목록은 「남구중앙 · 119」처럼 회사를 붙인다. */
+  function coupangSelectLabel(name) {
+    const api = window.BremCoupangRegion;
+    if (api?.coupangRegionSelectLabel) return api.coupangRegionSelectLabel(name);
+    const display = displayCoupangRegion(name);
+    if (!display) return '';
+    const compact = String(name || '').replace(/\s+/g, '');
+    const branch = compact.includes('119컴퍼니') || compact.startsWith('119') ? '119' : '이글스';
+    return `${display} · ${branch}`;
+  }
+
+  function formatCoupangRegionCell(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '-';
+    const api = window.BremCoupangRegion;
+    const picked = api?.pickCoupangCatalogRegion?.(state.coupangRegions, raw);
+    if (picked) return coupangSelectLabel(picked.vendorName || picked.label) || picked.label || raw;
+    if (api?.coupangValueBranchTag?.(raw)) return coupangSelectLabel(raw) || raw;
+    return displayCoupangRegion(raw) || raw;
+  }
+
   function driverRegionValue(driver, platform) {
     return platform === 'coupang'
       ? String(driver?.regionCoupang || '').trim()
@@ -201,12 +222,13 @@
           || value === region.partnerId
           || value === region.key;
       }
-      const riderLabel = displayCoupangRegion(value);
-      const regionLabel = displayCoupangRegion(region.vendorName || region.label);
+      const api = window.BremCoupangRegion;
+      if (api?.riderMatchesCoupangRegion) {
+        return api.riderMatchesCoupangRegion(value, region, state.coupangRegions);
+      }
       return value === region.vendorId
         || value === region.key
-        || (region.vendorName && value === region.vendorName)
-        || (riderLabel && regionLabel && riderLabel === regionLabel);
+        || (region.vendorName && value === region.vendorName);
     });
   }
 
@@ -360,23 +382,26 @@
       const res = await fetch('/api/admin/coupang/vendor-regions', { headers, credentials: 'same-origin' });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || '쿠팡 지역을 불러오지 못했습니다.');
+      // 대표(관리자) 계정(김형진)에 체크된 쿠팡 매장만. 그 직책이 없으면 목록 전체를 둔다.
+      const operatingIds = Array.isArray(payload.operatingVendorIds)
+        ? payload.operatingVendorIds.map((id) => String(id || '').trim()).filter(Boolean)
+        : null;
+      const allowOperating = operatingIds ? new Set(operatingIds) : null;
       const seen = new Set();
-      const seenLabel = new Set();
       state.coupangRegions = (payload.allItems || payload.items || []).map((item) => {
         const vendorId = String(item.vendorId || '').trim();
         const vendorName = String(item.vendorName || '').trim();
-        const label = displayCoupangRegion(vendorName) || vendorId;
-        if (!vendorId || seen.has(vendorId) || seenLabel.has(label)) return null;
+        if (!vendorId || seen.has(vendorId)) return null;
+        if (allowOperating && !allowOperating.has(vendorId)) return null;
         seen.add(vendorId);
-        seenLabel.add(label);
         return {
           key: vendorId,
           vendorId,
           vendorName,
-          label,
+          label: coupangSelectLabel(vendorName) || displayCoupangRegion(vendorName) || vendorId,
           platform: 'coupang'
         };
-      }).filter(Boolean).sort((a, b) => a.label.localeCompare(b.label, 'ko'));
+      }).filter(Boolean).sort((a, b) => a.label.localeCompare(b.label, 'ko') || a.vendorId.localeCompare(b.vendorId));
     } catch (error) {
       console.warn('[BREM] mission assignment coupang regions:', error);
       state.coupangRegions = [];
@@ -462,7 +487,7 @@
         <td class="mission-now-cell">${missionChipHtml('coupang', '쿠팡', rawMissionId(driver, 'coupang'))}</td>
         <td class="mission-now-cell">${missionChipHtml('combined', '합산', rawMissionId(driver, 'combined'))}</td>
         <td>${escapeHtml(driver.regionBaemin || '-')}</td>
-        <td>${escapeHtml(driver.regionCoupang || '-')}</td>
+        <td>${escapeHtml(formatCoupangRegionCell(driver.regionCoupang))}</td>
         <td>
           <button type="button" class="small-btn ${locked ? 'primary-btn' : ''}" data-bulk-lock="${escapeHtml(driver.id)}">
             ${locked ? '잠금 해제' : '잠금'}
