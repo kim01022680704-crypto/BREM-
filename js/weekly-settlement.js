@@ -371,12 +371,51 @@ const BremWeeklySettlement = (function () {
     return out;
   }
 
-  function coupangVendorLabel(text) {
+  function coupangVendorTags(text) {
     const raw = String(text || '').replace(/\s+/g, '');
-    if (!raw) return '';
-    if (raw.includes('119')) return '119';
-    if (raw.includes('이글스')) return '이글스';
+    const tags = [];
+    if (raw.includes('119')) tags.push('119');
+    if (raw.includes('이글스') || raw.includes('배달연합')) tags.push('이글스');
+    return tags;
+  }
+
+  function coupangVendorLabel(text) {
+    return coupangVendorTags(text).join('+');
+  }
+
+  function coupangVendorOfRecord(record) {
+    const files = [
+      record?.fileName,
+      ...(Array.isArray(record?.fileNames) ? record.fileNames : [])
+    ].map(value => String(value || '')).join(' ');
+    const tags = coupangVendorTags(files);
+    if (tags.length > 1) return 'both';
+    if (tags[0] === '119') return '119';
+    if (tags[0] === '이글스') return 'eagles';
     return '';
+  }
+
+  // 119와 이글스(배달연합)는 같은 지역·주차여도 서로 다른 정산서다.
+  // 한 칸에 넣으면 나중에 올린 파일이 앞 파일을 지운다.
+  function assignCoupangVendorSettlementId(record, channel) {
+    const vendor = coupangVendorOfRecord(record);
+    if (normalizePlatform(record?.platform) !== 'coupang' || !vendor || vendor === 'both') return record;
+    const week = baeminWeekStartKey(record.startDate || record.baseSettlementDate);
+    const region = String(record.region || '').trim();
+    const slot = normalizePartSlot(recordPartSlot(record));
+    const all = BremStorage.weeklySettlements?.getAll?.(channel) || [];
+    const sibling = all.find(item => {
+      if (normalizePlatform(item.platform) !== 'coupang') return false;
+      if (String(item.region || '').trim() !== region) return false;
+      if (baeminWeekStartKey(item.startDate || item.baseSettlementDate) !== week) return false;
+      if (normalizePartSlot(recordPartSlot(item)) !== slot) return false;
+      return coupangVendorOfRecord(item) === vendor;
+    });
+    if (sibling?.id) return { ...record, id: sibling.id };
+    const suffix = vendor === '119' ? '119' : 'eagles';
+    const id = String(record.id || '');
+    if (!id || id.endsWith(`_${suffix}`)) return record;
+    return { ...record, id: `${id}_${suffix}` };
   }
 
   const COUPANG_MERGE_AMOUNT_LABELS = [
@@ -2290,6 +2329,9 @@ const BremWeeklySettlement = (function () {
         toSave.id = existingList[0].id || toSave.id;
       }
     }
+    if (normalizePlatform(toSave.platform) === 'coupang') {
+      toSave = assignCoupangVendorSettlementId({ ...toSave, channel }, channel);
+    }
     const refreshed = refreshWeeklySettlementRiders(toSave);
     refreshed.channel = channel;
     refreshed.summary = { ...(refreshed.summary || {}), channel };
@@ -3003,6 +3045,8 @@ const BremWeeklySettlement = (function () {
     mergeBaeminRidersFromParts,
     mergeRidersBySheetIdentity,
     coupangVendorLabel,
+    coupangVendorTags,
+    coupangVendorOfRecord,
     listBaeminSourceParts,
     normalizePartSlot,
     normalizePartTag,

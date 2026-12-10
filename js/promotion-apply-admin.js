@@ -1416,7 +1416,7 @@ const BremPromotionApplyAdmin = (function () {
       if (total) count = `${total}명`;
     }
     const period = item?.startDate && item?.endDate ? `${item.startDate}~${item.endDate}` : '';
-    return [item?.region, count, period].filter(Boolean).join(' · ');
+    return [item?.region, item?.vendorLabel, count, period].filter(Boolean).join(' · ');
   }
 
   function settlementOptionHtml(item) {

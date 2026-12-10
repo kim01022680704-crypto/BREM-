@@ -2324,6 +2324,14 @@ const BremPromotionApply = (function () {
     XLSX.writeFile(workbook, buildExportFileName(record));
   }
 
+  function coupangVendorTagsLabel(item) {
+    const files = [item?.fileName, ...(Array.isArray(item?.fileNames) ? item.fileNames : [])]
+      .filter(Boolean)
+      .join(' ');
+    const tags = BremWeeklySettlement?.coupangVendorTags?.(files) || [];
+    return tags.join('+');
+  }
+
   function settlementWeekKey(item) {
     return applyWeekWednesday(item?.weekStart || item?.startDate || item?.endDate || '');
   }
@@ -2337,16 +2345,23 @@ const BremPromotionApply = (function () {
       items = items.filter(item => settlementWeekKey(item) === weekStart);
     }
     return items
-      .map(item => ({
-        id: item.id,
-        weekStart: item.weekStart,
-        region: item.region,
-        startDate: item.startDate,
-        endDate: item.endDate,
-        matchedNamesLabel: item.matchedNamesLabel,
-        label: `${item.region} · ${item.matchedNamesLabel} (${item.startDate}~${item.endDate})`
-      }))
-      .sort((a, b) => String(a.region || '').localeCompare(String(b.region || ''), 'ko'));
+      .map(item => {
+        const vendorLabel = coupangVendorTagsLabel(item);
+        return {
+          id: item.id,
+          weekStart: item.weekStart,
+          region: item.region,
+          vendorLabel,
+          startDate: item.startDate,
+          endDate: item.endDate,
+          matchedNamesLabel: item.matchedNamesLabel,
+          label: [item.region, vendorLabel, item.matchedNamesLabel, `(${item.startDate}~${item.endDate})`]
+            .filter(Boolean)
+            .join(' · ')
+        };
+      })
+      .sort((a, b) => String(a.region || '').localeCompare(String(b.region || ''), 'ko')
+        || String(a.vendorLabel || '').localeCompare(String(b.vendorLabel || ''), 'ko'));
   }
 
   // 브로와 직계약은 저장 키가 달라서 캐시도 채널별로 나눠 둔다.
@@ -2373,6 +2388,8 @@ const BremPromotionApply = (function () {
       region: item.region,
       startDate: item.startDate,
       endDate: item.endDate,
+      fileName: item.fileName || '',
+      fileNames: Array.isArray(item.fileNames) ? item.fileNames : [],
       matchedNamesLabel: item.matchedNamesLabel || `${item.summary?.matchedRiders || item.riders?.length || 0}명`
     }));
     weeklySettlementIndexCache[ch] = { fingerprint, items };
