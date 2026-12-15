@@ -285,6 +285,7 @@ const BremDriverManagementAdmin = (function () {
   }
 
   function displayCoupangRegion(name) {
+    if (CoupangRegion.visibleCoupangRegionLabel) return CoupangRegion.visibleCoupangRegionLabel(name);
     return CoupangRegion.displayCoupangRegionLabel
       ? CoupangRegion.displayCoupangRegionLabel(name)
       : shortCoupangRegion(name);

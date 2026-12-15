@@ -10,8 +10,32 @@
       .trim();
   }
 
+  function stripCoupangCityMark(name) {
+    return String(name || '').replace(/\((?:부|대|울)\)/g, '');
+  }
+
+  /** 매장명에 들어 있는 시·도. 화면에서만 뒤에 붙인다. */
+  function coupangCityMark(name) {
+    const compact = String(name || '').replace(/\s+/g, '');
+    if (compact.includes('(부)')) return '(부)';
+    if (compact.includes('(대)')) return '(대)';
+    if (compact.includes('(울)')) return '(울)';
+    const tokens = compact.split(/[#_]/);
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i].replace(/\(Z\)$/i, '').replace(/\(\d+\)$/, '');
+      if (token === '부산') return '(부)';
+      if (token === '대전') return '(대)';
+      if (token === '울산') return '(울)';
+    }
+    const hangul = compact.replace(/[^가-힣]/g, '');
+    if (hangul.startsWith('부산')) return '(부)';
+    if (hangul.startsWith('대전')) return '(대)';
+    if (hangul.startsWith('울산')) return '(울)';
+    return '';
+  }
+
   function shortCoupangRegionLabel(name) {
-    let raw = stripCoupangBranchSuffix(name).replace(/\s+/g, '').trim();
+    let raw = stripCoupangCityMark(stripCoupangBranchSuffix(name)).replace(/\s+/g, '').trim();
     if (!raw) return '';
     raw = raw.replace(/\(\d+\)$/g, '');
     const hangul = raw.replace(/[^가-힣]/g, '');
@@ -25,11 +49,20 @@
   }
 
   function displayCoupangRegionLabel(name) {
-    const raw = stripCoupangBranchSuffix(name).replace(/\s+/g, '').trim();
+    const raw = stripCoupangCityMark(stripCoupangBranchSuffix(name)).replace(/\s+/g, '').trim();
     if (!raw) return '';
     const short = shortCoupangRegionLabel(raw);
     if (coupangRegionIsZ(raw) && short && !coupangRegionIsZ(short)) return `${short}(Z)`;
     return short || raw;
+  }
+
+  /** 화면용. 부산(부) 대전(대) 울산(울)을 지역명 뒤에 붙인다. 매칭 키는 display 를 쓴다. */
+  function visibleCoupangRegionLabel(name) {
+    const display = displayCoupangRegionLabel(name);
+    if (!display) return '';
+    const mark = coupangCityMark(name);
+    if (!mark || display.endsWith(mark)) return display;
+    return `${display}${mark}`;
   }
 
   /** 119컴퍼니 / 그 외(이글스). 붙인 태그 「 119」도 119로 본다. */
@@ -85,6 +118,7 @@
     if (!region || !raw) return false;
     if (raw === region.vendorId || raw === region.key) return true;
     if (region.vendorName && raw === region.vendorName) return true;
+    if (coupangCitiesConflict(raw, region)) return false;
     const regionKey = coupangRegionExactKey(region);
     const valueKey = coupangValueExactKey(raw);
     if (valueKey) return Boolean(regionKey) && valueKey === regionKey;
@@ -106,10 +140,16 @@
 
   /** 선택 목록 표기. 값은 지역명(+Z)만 두고, 화면에는 태그를 붙인다. */
   function coupangRegionSelectLabel(name) {
-    const display = displayCoupangRegionLabel(name);
+    const display = visibleCoupangRegionLabel(name);
     if (!display) return '';
     const tag = coupangRegionBranchTag(name);
     return tag ? `${display} · ${tag}` : display;
+  }
+
+  function coupangCitiesConflict(value, region) {
+    const valueCity = coupangCityMark(value);
+    const regionCity = coupangCityMark(region?.vendorName || region?.label || '');
+    return Boolean(valueCity && regionCity && valueCity !== regionCity);
   }
 
   function coupangRegionLooksZ(region) {
@@ -146,6 +186,8 @@
   const api = {
     shortCoupangRegionLabel,
     displayCoupangRegionLabel,
+    visibleCoupangRegionLabel,
+    coupangCityMark,
     coupangRegionBranchTag,
     coupangRegionSelectLabel,
     coupangValueBranchTag,

@@ -44,5 +44,18 @@ check('119 표기는 119에만 붙음', M.riderMatchesCoupangRegion('남구중�
 check('이글스 Z 표기는 이글스 Z에만 붙음', M.riderMatchesCoupangRegion('남구중앙(Z) · 이글스', split[2], split));
 check('이글스 Z 표기는 119에 안 붙음', !M.riderMatchesCoupangRegion('남구중앙(Z) · 이글스', split[1], split));
 
+const buk = [
+  { key: '21466', vendorId: '21466', label: '북구중앙(Z)', vendorName: '119컴퍼니#plus_울산_북구중앙(Z)' },
+  { key: '21774', vendorId: '21774', label: '북구중앙(Z)', vendorName: '119컴퍼니#plus_부산_북구중앙(Z)' }
+];
+check('울산 표시', M.visibleCoupangRegionLabel(buk[0].vendorName) === '북구중앙(Z)(울)');
+check('부산 표시', M.visibleCoupangRegionLabel(buk[1].vendorName) === '북구중앙(Z)(부)');
+check('대전 표시', M.visibleCoupangRegionLabel('119컴퍼니#plus_대전_유성북부(Z)') === '유성북부(Z)(대)');
+check('경북은 도시 표기 없음', M.visibleCoupangRegionLabel('배달연합#plus_경북_포항중앙') === '포항중앙');
+check('도시 표기를 떼도 4글자', M.shortCoupangRegionLabel('북구중앙(Z)(부)') === '북구중앙');
+check('부산 저장값은 부산에만', M.riderMatchesCoupangRegion('북구중앙(Z)(부) · 119', buk[1], buk));
+check('부산 저장값은 울산에 안 붙음', !M.riderMatchesCoupangRegion('북구중앙(Z)(부) · 119', buk[0], buk));
+check('도시 없는 예전 값은 그대로 매칭', M.riderMatchesCoupangRegion('북구중앙(Z) · 119', buk[1], buk));
+
 console.log(`\n${failed ? `실패 ${failed}건` : '전부 통과'}`);
 process.exit(failed ? 1 : 0);

@@ -99,6 +99,7 @@
 
   function displayCoupangRegion(name) {
     const api = window.BremCoupangRegion;
+    if (api?.visibleCoupangRegionLabel) return api.visibleCoupangRegionLabel(name);
     if (api?.displayCoupangRegionLabel) return api.displayCoupangRegionLabel(name);
     const raw = String(name || '').replace(/\s+/g, '').trim();
     if (!raw) return '';

@@ -39,8 +39,32 @@ function stripCoupangBranchSuffix(name) {
     .trim();
 }
 
+function stripCoupangCityMark(name) {
+  return String(name || '').replace(/\((?:부|대|울)\)/g, '');
+}
+
+/** 매장명에 들어 있는 시·도. 화면에서만 뒤에 붙인다. */
+function coupangCityMark(name) {
+  const compact = String(name || '').replace(/\s+/g, '');
+  if (compact.includes('(부)')) return '(부)';
+  if (compact.includes('(대)')) return '(대)';
+  if (compact.includes('(울)')) return '(울)';
+  const tokens = compact.split(/[#_]/);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i].replace(/\(Z\)$/i, '').replace(/\(\d+\)$/, '');
+    if (token === '부산') return '(부)';
+    if (token === '대전') return '(대)';
+    if (token === '울산') return '(울)';
+  }
+  const hangul = compact.replace(/[^가-힣]/g, '');
+  if (hangul.startsWith('부산')) return '(부)';
+  if (hangul.startsWith('대전')) return '(대)';
+  if (hangul.startsWith('울산')) return '(울)';
+  return '';
+}
+
 function shortCoupangRegionLabel(name) {
-  let raw = stripCoupangBranchSuffix(name).replace(/\s+/g, '').trim();
+  let raw = stripCoupangCityMark(stripCoupangBranchSuffix(name)).replace(/\s+/g, '').trim();
   if (!raw) return '';
   raw = raw.replace(/\(\d+\)$/g, '');
   const hangul = raw.replace(/[^가-힣]/g, '');
@@ -55,11 +79,20 @@ function coupangRegionIsZ(name) {
 
 /** 화면용 라벨 — 포항중앙 / 포항중앙(Z) 를 구분한다. */
 function displayCoupangRegionLabel(name) {
-  const raw = stripCoupangBranchSuffix(name).replace(/\s+/g, '').trim();
+  const raw = stripCoupangCityMark(stripCoupangBranchSuffix(name)).replace(/\s+/g, '').trim();
   if (!raw) return '';
   const short = shortCoupangRegionLabel(raw);
   if (coupangRegionIsZ(raw) && short && !coupangRegionIsZ(short)) return `${short}(Z)`;
   return short || raw;
+}
+
+/** 화면용. 부산(부) 대전(대) 울산(울)을 지역명 뒤에 붙인다. 매칭 키는 display 를 쓴다. */
+function visibleCoupangRegionLabel(name) {
+  const display = displayCoupangRegionLabel(name);
+  if (!display) return '';
+  const mark = coupangCityMark(name);
+  if (!mark || display.endsWith(mark)) return display;
+  return `${display}${mark}`;
 }
 
 function coupangRegionBranchTag(name) {
@@ -80,7 +113,7 @@ function coupangValueBranchTag(value) {
 }
 
 function coupangRegionSelectLabel(name) {
-  const display = displayCoupangRegionLabel(name);
+  const display = visibleCoupangRegionLabel(name);
   if (!display) return '';
   const tag = coupangRegionBranchTag(name);
   return tag ? `${display} · ${tag}` : display;
@@ -326,6 +359,8 @@ module.exports = {
   digitsOnly,
   shortCoupangRegionLabel,
   displayCoupangRegionLabel,
+  visibleCoupangRegionLabel,
+  coupangCityMark,
   coupangRegionBranchTag,
   coupangValueBranchTag,
   coupangRegionSelectLabel,

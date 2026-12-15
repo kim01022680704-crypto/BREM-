@@ -11,6 +11,7 @@ const {
 const {
   shortCoupangRegionLabel,
   displayCoupangRegionLabel,
+  coupangCityMark,
   coupangRegionBranchTag,
   coupangValueBranchTag,
   coupangRegionSelectLabel,
@@ -638,8 +639,11 @@ function riderMatchesRegion(rider, region, zClusters) {
     tag = [...tags][0];
   }
   if (!regionTag || tag !== regionTag) return false;
+  const valueCity = coupangCityMark(value);
+  const regionCity = coupangCityMark(`${region.vendorName || ''} ${region.label || ''}`);
+  if (valueCity && regionCity && valueCity !== regionCity) return false;
   const owners = zClusters?.ownersByKey?.get(`${regionDisplay}|${regionTag}`) || [];
-  if (owners.length > 1) {
+  if (!(valueCity && regionCity) && owners.length > 1) {
     const chosen = owners.slice().sort((a, b) => a.localeCompare(b))[0];
     return coupangRegionVendorId(region) === chosen;
   }
@@ -662,19 +666,14 @@ function emptyZClusterInfo() {
 
 async function loadCoupangZClusters(supabase) {
   if (zClusterCache.info && Date.now() - zClusterCache.at < 60 * 1000) return zClusterCache.info;
-  const { data, error } = await supabase
-    .from('coupang_collect_items')
-    .select('vendor_id,vendor_name')
-    .in('source_menu', ['vendor_info', 'weekly_performance', 'peak_realtime'])
-    .neq('vendor_id', '')
-    .order('collect_date', { ascending: false })
-    .limit(5000);
+  const { listKnownVendors } = require('./coupang-collect-pipeline');
+  const catalog = await listKnownVendors().catch(() => ({ ok: false, items: [] }));
   const info = emptyZClusterInfo();
   const seen = new Set();
-  if (!error) {
-    (data || []).forEach(row => {
-      const vendorId = String(row.vendor_id || '').trim();
-      const name = String(row.vendor_name || '').trim();
+  if (catalog.ok) {
+    (catalog.items || []).forEach(row => {
+      const vendorId = String(row.vendorId || '').trim();
+      const name = String(row.vendorName || '').trim();
       if (!vendorId || !name || seen.has(vendorId)) return;
       seen.add(vendorId);
       const display = displayCoupangRegionLabel(name);

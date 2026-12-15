@@ -449,6 +449,10 @@
     const raw = String(name || '').replace(/\s+/g, '').trim();
     if (!raw) return '-';
     const api = window.BremCoupangRegion;
+    if (api && typeof api.visibleCoupangRegionLabel === 'function') {
+      const labeled = api.visibleCoupangRegionLabel(raw);
+      if (labeled) return labeled;
+    }
     if (api && typeof api.displayCoupangRegionLabel === 'function') {
       const labeled = api.displayCoupangRegionLabel(raw);
       if (labeled) return labeled;
@@ -6048,7 +6052,11 @@
     }
     if (coupangSelect) {
       const options = coupangItems
-        .map(item => shortCoupangRegionLabel(item?.vendorName))
+        .map(item => {
+          const vendorName = String(item?.vendorName || '').trim();
+          const api = window.BremCoupangRegion;
+          return api?.visibleCoupangRegionLabel?.(vendorName) || shortCoupangRegionLabel(vendorName);
+        })
         .filter(Boolean);
       coupangSelect.innerHTML = '<option value="">미선택</option>'
         + [...new Set(options)].map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');

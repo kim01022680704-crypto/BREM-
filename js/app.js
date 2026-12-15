@@ -400,12 +400,16 @@
     if (!api?.displayCoupangRegionLabel) return raw;
     const display = api.displayCoupangRegionLabel(raw);
     const tag = api.coupangValueBranchTag?.(raw) || '';
+    const city = api.coupangCityMark?.(raw) || '';
     const hits = options.filter(option => {
       if (api.displayCoupangRegionLabel(option.value) !== display) return false;
       const optionTag = api.coupangValueBranchTag?.(option.value) || '';
-      return !tag || optionTag === tag;
+      if (tag && optionTag !== tag) return false;
+      if (!city) return true;
+      const optionCity = api.coupangCityMark?.(option.value) || '';
+      return !optionCity || optionCity === city;
     });
-    if (!tag && hits.length !== 1) return raw;
+    if (!tag && !city && hits.length !== 1) return raw;
     return hits.length === 1 ? hits[0].value : raw;
   }
 

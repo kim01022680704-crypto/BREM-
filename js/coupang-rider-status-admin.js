@@ -477,6 +477,10 @@
     const raw = String(name || '').replace(/\s+/g, '').trim();
     if (!raw) return '-';
     const api = window.BremCoupangRegion;
+    if (api && typeof api.visibleCoupangRegionLabel === 'function') {
+      const labeled = api.visibleCoupangRegionLabel(raw);
+      if (labeled) return labeled;
+    }
     if (api && typeof api.displayCoupangRegionLabel === 'function') {
       const labeled = api.displayCoupangRegionLabel(raw);
       if (labeled) return labeled;

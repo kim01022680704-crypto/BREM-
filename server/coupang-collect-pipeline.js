@@ -233,38 +233,50 @@ async function getLatestCollectDate(sourceMenu) {
   return data?.collect_date || null;
 }
 
-/** 계정 배정·스코프용: 수집 데이터에서 매장(vendor) 목록 추출 */
+/**
+ * 계정 배정·스코프용: 수집 데이터에서 매장(vendor) 목록 추출.
+ * vendor_info 만 본다. peak_realtime 은 매장당 행이 많아서,
+ * 오늘 119 수집만으로 조회 상한(1000행)이 차면 이글스 매장이 목록에서 빠진다.
+ */
 async function listKnownVendors() {
   const supabase = getServiceClient();
   if (!supabase) return { ok: false, status: 503, error: 'SUPABASE_SERVICE_ROLE_KEY 가 설정되지 않았습니다.', items: [] };
 
   const map = new Map();
+  const pageSize = 1000;
+  const maxPages = 4;
 
-  // 최근 수집분에서 매장 추출 (최신일만 보면 빈 날이 있어 목록이 비는 경우 방지)
-  const { data, error } = await supabase
-    .from('coupang_collect_items')
-    .select('vendor_id, vendor_name, source_menu, collect_date')
-    .in('source_menu', ['vendor_info', 'weekly_performance', 'peak_realtime'])
-    .neq('vendor_id', '')
-    .order('collect_date', { ascending: false })
-    .limit(5000);
+  for (let page = 0; page < maxPages; page += 1) {
+    const from = page * pageSize;
+    const { data, error } = await supabase
+      .from('coupang_collect_items')
+      .select('vendor_id, vendor_name')
+      .eq('source_menu', 'vendor_info')
+      .neq('vendor_id', '')
+      .order('collect_date', { ascending: false })
+      .order('vendor_id', { ascending: true })
+      .range(from, from + pageSize - 1);
 
-  if (error) {
-    if (isMissingTableError(error)) {
-      return { ok: false, tableMissing: true, message: 'coupang_collect_items 테이블이 없습니다.', items: [] };
+    if (error) {
+      if (isMissingTableError(error)) {
+        return { ok: false, tableMissing: true, message: 'coupang_collect_items 테이블이 없습니다.', items: [] };
+      }
+      if (map.size) break;
+      return { ok: false, error: error.message || '매장 목록 조회 실패', items: [] };
     }
-    return { ok: false, error: error.message || '매장 목록 조회 실패', items: [] };
+
+    const rows = data || [];
+    rows.forEach(row => {
+      const vendorId = String(row.vendor_id || '').trim();
+      if (!vendorId) return;
+      const vendorName = String(row.vendor_name || '').trim() || vendorId;
+      const prev = map.get(vendorId);
+      if (!prev || (vendorName && vendorName !== vendorId && (!prev.vendorName || prev.vendorName === vendorId))) {
+        map.set(vendorId, { vendorId, vendorName });
+      }
+    });
+    if (rows.length < pageSize) break;
   }
-
-  (data || []).forEach(row => {
-    const vendorId = String(row.vendor_id || '').trim();
-    if (!vendorId) return;
-    const vendorName = String(row.vendor_name || '').trim() || vendorId;
-    const prev = map.get(vendorId);
-    if (!prev || (vendorName && vendorName !== vendorId && (!prev.vendorName || prev.vendorName === vendorId))) {
-      map.set(vendorId, { vendorId, vendorName });
-    }
-  });
 
   const items = [...map.values()].sort((a, b) =>
     String(a.vendorName).localeCompare(String(b.vendorName), 'ko')

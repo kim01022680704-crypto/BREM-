@@ -273,6 +273,10 @@
     if (!raw) return '-';
     if (raw === '전체합계' || raw === '전체 합계') return '합계';
     const api = window.BremCoupangRegion;
+    if (api && typeof api.visibleCoupangRegionLabel === 'function') {
+      const labeled = api.visibleCoupangRegionLabel(raw);
+      if (labeled) return labeled;
+    }
     if (api && typeof api.displayCoupangRegionLabel === 'function') {
       const labeled = api.displayCoupangRegionLabel(raw);
       if (labeled) return labeled;
