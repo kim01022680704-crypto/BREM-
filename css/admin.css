@@ -4846,6 +4846,29 @@ textarea {
   background: rgba(14, 116, 144, 0.2);
 }
 
+.admin-account-coupang-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.admin-account-coupang-filter input[type="search"] {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 240px;
+}
+
+#adminAccountCoupangCheckedOnly[aria-pressed="true"] {
+  border-color: rgba(56, 189, 248, 0.75);
+  background: rgba(14, 116, 144, 0.35);
+  color: #e0f2fe;
+}
+
+#adminAccountCoupangFilterCount {
+  margin: 0;
+}
+
 #adminAccountCoupangGrid {
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
 }

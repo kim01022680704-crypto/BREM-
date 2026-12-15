@@ -592,6 +592,12 @@
   background: #e4e8ee;
 }
 
+[data-theme="light"] #adminAccountCoupangCheckedOnly[aria-pressed="true"] {
+  background: #d7eef8;
+  border-color: #0284c7;
+  color: #0f172a !important;
+}
+
 [data-theme="light"] .baemin-grand-totals__percent {
   color: var(--muted);
 }

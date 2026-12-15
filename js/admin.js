@@ -318,6 +318,8 @@
   let cachedCoupangVendorItems = [];
   let cachedCoupangVendorLoadError = '';
   let cachedOperatingCoupangVendorIds = null;
+  let coupangAccountCheckedOnly = false;
+  let coupangAccountSelectedIds = [];
 
   function canEditBaeminPartnerScope() {
     const role = getSessionAdminRole();
@@ -503,18 +505,29 @@
       grid.innerHTML = `<p class="form-help">${escapeHtml(cachedCoupangVendorLoadError || '수집된 쿠팡 매장이 없습니다. 쿠팡 밴더현황에서 수집 후 다시 열어주세요.')}</p>`;
       return;
     }
-    const limitToOperating = $('#adminAccountRole')?.value !== 'operator'
-      && Array.isArray(cachedOperatingCoupangVendorIds);
-    const allowOperating = limitToOperating ? new Set(cachedOperatingCoupangVendorIds) : null;
-    const visibleItems = allowOperating
-      ? cachedCoupangVendorItems.filter(item => allowOperating.has(String(item.vendorId || '').trim()))
-      : cachedCoupangVendorItems;
+    const visibleItems = coupangAccountScopeItems();
     if (!visibleItems.length) {
       grid.innerHTML = '<p class="form-help">대표(관리자)가 체크한 운영 지역이 없습니다. 그 계정에서 운영 지역을 먼저 체크하세요.</p>';
       return;
     }
-    const selected = new Set((selectedIds || []).map(id => String(id).trim()));
-    grid.innerHTML = uniqueCoupangVendorLabels(visibleItems).map(row => {
+    const selected = new Set((selectedIds || []).map(id => String(id).trim()).filter(Boolean));
+    coupangAccountSelectedIds = [...selected];
+    const scopedRows = uniqueCoupangVendorLabels(visibleItems);
+    const query = coupangAccountSearchQuery();
+    let rows = query ? scopedRows.filter(row => coupangAccountRowMatchesQuery(row, query)) : scopedRows;
+    if (coupangAccountCheckedOnly) rows = rows.filter(row => selected.has(row.id));
+    const checkedCount = scopedRows.filter(row => selected.has(row.id)).length;
+    const countEl = $('#adminAccountCoupangFilterCount');
+    if (countEl) countEl.textContent = `${scopedRows.length}곳 중 ${checkedCount}곳 체크`;
+    const checkedOnlyBtn = $('#adminAccountCoupangCheckedOnly');
+    if (checkedOnlyBtn) checkedOnlyBtn.setAttribute('aria-pressed', coupangAccountCheckedOnly ? 'true' : 'false');
+    if (!rows.length) {
+      grid.innerHTML = `<p class="form-help">${coupangAccountCheckedOnly && !query
+        ? '체크된 쿠팡 지역이 없습니다.'
+        : '찾는 쿠팡 지역이 없습니다.'}</p>`;
+      return;
+    }
+    grid.innerHTML = rows.map(row => {
       const active = selected.has(row.id);
       return `<label class="admin-account-baemin-item${active ? ' is-active' : ''}" title="${escapeHtml(row.full)}">
         <input type="checkbox" value="${escapeHtml(row.id)}" ${active ? 'checked' : ''}>
@@ -524,16 +537,47 @@
     grid.querySelectorAll('.admin-account-baemin-item').forEach(labelEl => {
       const input = labelEl.querySelector('input[type="checkbox"]');
       if (!input) return;
+      const refreshCheckedView = () => {
+        if (!coupangAccountCheckedOnly) return;
+        renderAdminAccountCoupangGrid(getSelectedAdminAccountCoupangVendorIds());
+      };
       input.addEventListener('change', () => {
         labelEl.classList.toggle('is-active', input.checked);
+        refreshCheckedView();
       });
       labelEl.addEventListener('click', event => {
         if (event.target === input) return;
         event.preventDefault();
         input.checked = !input.checked;
         labelEl.classList.toggle('is-active', input.checked);
+        refreshCheckedView();
       });
     });
+  }
+
+  function coupangAccountSearchQuery() {
+    return String($('#adminAccountCoupangSearch')?.value || '').replace(/\s+/g, '').toLowerCase();
+  }
+
+  function coupangAccountRowMatchesQuery(row, query) {
+    if (!query) return true;
+    return `${row.label}${row.full}${row.branch}`.replace(/\s+/g, '').toLowerCase().includes(query);
+  }
+
+  function coupangAccountScopeItems() {
+    const limitToOperating = $('#adminAccountRole')?.value !== 'operator'
+      && Array.isArray(cachedOperatingCoupangVendorIds);
+    const allowOperating = limitToOperating ? new Set(cachedOperatingCoupangVendorIds) : null;
+    return allowOperating
+      ? cachedCoupangVendorItems.filter(item => allowOperating.has(String(item.vendorId || '').trim()))
+      : cachedCoupangVendorItems;
+  }
+
+  function coupangAccountBulkIds() {
+    const query = coupangAccountSearchQuery();
+    return uniqueCoupangVendorLabels(coupangAccountScopeItems())
+      .filter(row => coupangAccountRowMatchesQuery(row, query))
+      .map(row => row.id);
   }
 
   function getSelectedAdminAccountBaeminPartnerIds() {
@@ -546,10 +590,15 @@
 
   function getSelectedAdminAccountCoupangVendorIds() {
     const grid = $('#adminAccountCoupangGrid');
-    if (!grid) return [];
-    return [...grid.querySelectorAll('input[type="checkbox"]:checked')]
+    const rendered = grid ? [...grid.querySelectorAll('input[type="checkbox"]')] : [];
+    if (!rendered.length) return coupangAccountSelectedIds.slice();
+    const renderedIds = new Set(rendered.map(input => String(input.value || '').trim()));
+    const checkedNow = rendered
+      .filter(input => input.checked)
       .map(input => String(input.value || '').trim())
       .filter(Boolean);
+    const hiddenChecked = coupangAccountSelectedIds.filter(id => !renderedIds.has(id));
+    return [...new Set([...hiddenChecked, ...checkedNow])];
   }
 
   function updateAdminAccountSectionAccess() {
@@ -1002,11 +1051,18 @@
     });
 
     $('#adminAccountCoupangSelectAll')?.addEventListener('click', () => {
-      const grid = $('#adminAccountCoupangGrid');
-      grid?.querySelectorAll('input[type="checkbox"]').forEach(input => {
-        input.checked = true;
-        input.closest('.admin-account-baemin-item')?.classList.add('is-active');
-      });
+      const next = new Set(getSelectedAdminAccountCoupangVendorIds());
+      coupangAccountBulkIds().forEach(id => next.add(id));
+      renderAdminAccountCoupangGrid([...next]);
+    });
+
+    $('#adminAccountCoupangSearch')?.addEventListener('input', () => {
+      renderAdminAccountCoupangGrid(getSelectedAdminAccountCoupangVendorIds());
+    });
+
+    $('#adminAccountCoupangCheckedOnly')?.addEventListener('click', () => {
+      coupangAccountCheckedOnly = !coupangAccountCheckedOnly;
+      renderAdminAccountCoupangGrid(getSelectedAdminAccountCoupangVendorIds());
     });
 
     $('#adminAccountRole')?.addEventListener('change', () => {
@@ -1014,11 +1070,9 @@
     });
 
     $('#adminAccountCoupangClearAll')?.addEventListener('click', () => {
-      const grid = $('#adminAccountCoupangGrid');
-      grid?.querySelectorAll('input[type="checkbox"]').forEach(input => {
-        input.checked = false;
-        input.closest('.admin-account-baemin-item')?.classList.remove('is-active');
-      });
+      const hide = new Set(coupangAccountBulkIds());
+      const next = getSelectedAdminAccountCoupangVendorIds().filter(id => !hide.has(id));
+      renderAdminAccountCoupangGrid(next);
     });
 
     $('#adminAccountForm')?.addEventListener('submit', async event => {
