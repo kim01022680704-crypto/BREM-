@@ -482,7 +482,13 @@
       try {
         const res = await fetch('/api/admin/coupang/vendor-regions', { headers, credentials: 'same-origin' });
         const payload = await res.json().catch(() => ({}));
-        const items = Array.isArray(payload.allItems) ? payload.allItems : (payload.items || []);
+        const operatingIds = Array.isArray(payload.operatingVendorIds)
+          ? new Set(payload.operatingVendorIds.map(id => String(id || '').trim()).filter(Boolean))
+          : null;
+        const source = Array.isArray(payload.allItems) ? payload.allItems : (payload.items || []);
+        const items = operatingIds
+          ? source.filter(item => operatingIds.has(String(item.vendorId || '').trim()))
+          : source;
         const seen = new Set();
         const options = [];
         items.forEach(item => {
