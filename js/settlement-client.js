@@ -1096,7 +1096,7 @@ const BremSettlementParser = (function () {
 
     if (decryptSucceeded || openedWithoutPassword || lastSheetMiss) {
       const error = new Error(
-        '파일은 열렸지만 시간제보험 시트(B열 ID·I열 보험료 발생금액)를 찾지 못했습니다. 시트명에 「협력사」「시간제」「보험」이 포함돼 있는지 확인하세요.'
+        '파일은 열렸지만 시간제보험 시트(B열 ID·K열 보험료 발생금액)를 찾지 못했습니다. 시트명에 「협력사」「시간제」「보험」이 포함돼 있는지 확인하세요.'
       );
       error.code = 'SHEET_NOT_FOUND';
       throw error;
@@ -1179,6 +1179,20 @@ const BremSettlementParser = (function () {
     return idHits >= 1;
   }
 
+  function findBaeminHourlyInsuranceAmountCol(rows) {
+    const fallback = 10; // K (보험료 발생금액)
+    const limit = Math.min(Array.isArray(rows) ? rows.length : 0, 8);
+    for (let i = 0; i < limit; i += 1) {
+      const row = rows[i] || [];
+      const width = Math.max(row.length, 12);
+      for (let col = 0; col < width; col += 1) {
+        const text = cellText(readCell(row, col)).replace(/\s+/g, '');
+        if (text.includes('보험료발생금액')) return col;
+      }
+    }
+    return fallback;
+  }
+
   function findBaeminSettlementSheet(workbook) {
     // 배민 정산서는 라이더 정산 시트가 두 번째다. 시트명은 파일마다 달라질 수 있다.
     const names = workbook?.SheetNames || [];
@@ -1232,8 +1246,8 @@ const BremSettlementParser = (function () {
     }
 
     const platformIdCol = 1; // B
-    const hourlyInsuranceCol = 8; // I (보험료 발생금액)
-    const headerMarkers = ['아이디', 'id', '시간제', '협력사', '라이더', '정산'];
+    const hourlyInsuranceCol = findBaeminHourlyInsuranceAmountCol(rows); // 보험료 발생금액 (현재 K열)
+    const headerMarkers = ['아이디', 'id', '시간제', '협력사', '라이더', '정산', '보험료'];
     const driverList = Array.isArray(drivers) ? drivers : [];
     const matchedMap = new Map();
     const unmatched = [];
@@ -1303,7 +1317,7 @@ const BremSettlementParser = (function () {
 
     const matched = Array.from(matchedMap.values());
     if (!matched.length && !unmatched.length) {
-      throw new Error('B열(배민 ID)·I열(보험료 발생금액)에서 데이터를 읽지 못했습니다.');
+      throw new Error('B열(배민 ID)·보험료 발생금액에서 데이터를 읽지 못했습니다.');
     }
 
     const totalHourlyInsurance = matched.reduce(
