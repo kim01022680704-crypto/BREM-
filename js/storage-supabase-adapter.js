@@ -2469,6 +2469,8 @@ window.BremSupabaseStorageAdapter = (function () {
       const merged = { ...prev, ...next };
       const prevInc = Array.isArray(prev.incrementalRows) ? prev.incrementalRows : null;
       const nextInc = Array.isArray(next.incrementalRows) ? next.incrementalRows : null;
+      // 둘 다 변경 목록일 때만 증분 저장으로 올린다. 한쪽이라도 전체값이면 최신 전체값을 저장하고,
+      // 대기 중이던 변경 행은 queuePersist 가 그 전체값에 다시 합친다.
       if (prevInc && nextInc) {
         const byId = new Map();
         [...prevInc, ...nextInc].forEach(row => {
@@ -2484,6 +2486,9 @@ window.BremSupabaseStorageAdapter = (function () {
         ...(Array.isArray(next.deletedRowIds) ? next.deletedRowIds : [])
       ].map(id => String(id || '').trim()).filter(Boolean));
       if (deletedRowIds.size) merged.deletedRowIds = [...deletedRowIds];
+      if (Array.isArray(merged.incrementalRows) && deletedRowIds.size) {
+        merged.incrementalRows = merged.incrementalRows.filter(row => !deletedRowIds.has(String(row?.id || '').trim()));
+      }
       // 변경 목록은 이어 붙인다. 한쪽이라도 전체값 저장이면 전체값(최신)으로 올린다.
       const prevOps = Array.isArray(prev.rebaseOps) ? prev.rebaseOps : null;
       const nextOps = Array.isArray(next.rebaseOps) ? next.rebaseOps : null;
@@ -2501,7 +2506,35 @@ window.BremSupabaseStorageAdapter = (function () {
       }
       const prev = pendingPersist.get(key);
       const mergedOptions = prev ? mergeQueuedPersistOptions(prev.options, options) : options;
-      pendingPersist.set(key, { value, options: mergedOptions });
+      let nextValue = value;
+      const pendingIncremental = [
+        ...(Array.isArray(prev?.options?.incrementalRows) ? prev.options.incrementalRows : []),
+        ...(Array.isArray(options.incrementalRows) ? options.incrementalRows : [])
+      ];
+      // 전체값 저장이 바로 이어져도, 삭제 저장이 아니면 직전 변경 행을 값에 남긴다.
+      // 이걸 빼면 일정산 파일 앞부분처럼 방금 넣은 행이 서버에 안 올라갈 수 있다.
+      const nextIsDelete = options.allowEmpty === true || options.deleteOnly === true;
+      if (prev && pendingIncremental.length && Array.isArray(value) && !nextIsDelete) {
+        const deleted = new Set((mergedOptions.deletedRowIds || []).map(id => String(id || '').trim()).filter(Boolean));
+        const byId = new Map();
+        value.forEach(row => {
+          const id = String(row?.id || '').trim();
+          if (id) byId.set(id, row);
+        });
+        pendingIncremental.forEach(row => {
+          const id = String(row?.id || '').trim();
+          if (!id || deleted.has(id) || byId.has(id)) return;
+          byId.set(id, row);
+        });
+        nextValue = [...byId.values()];
+      }
+      if (nextValue !== value) {
+        setCache(key, nextValue);
+        if (isTableKey(key)) {
+          window.BremDataCache?.set?.(key, nextValue, { source: 'write', tableLoaded: true });
+        }
+      }
+      pendingPersist.set(key, { value: nextValue, options: mergedOptions });
       persistQueue = persistQueue.then(async () => {
         await drainPersistQueue();
       });

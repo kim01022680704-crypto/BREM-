@@ -4976,13 +4976,32 @@
     const saved = await fetchDailySettlementSavedRows(dayKey, p);
     const savedById = new Map(saved.map(row => [String(row.driver_id || ''), row]));
     const missing = [];
+    const missingDriverIds = new Set();
     expected.forEach((item, driverId) => {
       const row = savedById.get(driverId);
-      if (!row) missing.push(item.name);
-      else if (Math.round(Number(row.settlement_amount || 0)) !== Math.round(item.amount)) {
+      if (!row) {
+        missing.push(item.name);
+        missingDriverIds.add(driverId);
+      } else if (Math.round(Number(row.settlement_amount || 0)) !== Math.round(item.amount)) {
         missing.push(`${item.name}(금액 ${Math.round(Number(row.settlement_amount || 0)).toLocaleString('ko-KR')}≠${Math.round(item.amount).toLocaleString('ko-KR')})`);
+        missingDriverIds.add(driverId);
       }
     });
+    if (missingDriverIds.size) {
+      const logs = BremStorage.settlementUploadLogs.getFiltered({ kind: 'daily', platform: p, period: dayKey })
+        .filter(log => log.status === 'applied');
+      logs.forEach(log => {
+        const records = (Array.isArray(log.appliedRecords) && log.appliedRecords.length
+          ? log.appliedRecords
+          : log.matchedRecords) || [];
+        const hit = records.some(record => missingDriverIds.has(String(record.driverId || '').trim()));
+        if (!hit) return;
+        BremStorage.settlementUploadLogs.update(log.id, {
+          status: 'applied_gap',
+          skipReason: `저장 누락 ${missing.length}명 (${missing.slice(0, 8).join(', ')}${missing.length > 8 ? '…' : ''}) · 다시 반영해야 합니다`
+        });
+      });
+    }
     const report = {
       period: dayKey,
       expected: expected.size,
@@ -7655,45 +7674,60 @@
       });
 
       if (duplicateCheck.duplicate) {
-        const duplicatePatch = {
-          status: 'duplicate_skipped',
-          contentHash,
-          matchedRecords: appliedRecords,
-          appliedRecords,
-          unmatchedRecords: serializeSettlementLogRecords(unmatched),
-          unmatchedCount: unmatched.length,
-          totalDeliveryAmount,
-          totalOrderCount: appliedRecords.reduce((sum, row) => sum + Number(row.orderCount || 0), 0),
-          matchedCount: appliedRecords.length,
-          fileName: sourceFileName,
-          appliedAt: new Date().toISOString(),
-          duplicateOfLogId: duplicateCheck.existingLog?.id || '',
-          skipReason: '동일 파일이 이미 반영된 업로드 기록이 있습니다.'
-        };
-
-        if (uploadLogId) {
-          BremStorage.settlementUploadLogs.update(uploadLogId, duplicatePatch);
-        } else {
-          recordDailySettlementUploadLog(p, {
-            fileName: sourceFileName,
-            period,
-            ...duplicatePatch
-          });
-        }
-
+        let missingSaved = [];
         try {
-          await BremStorage.awaitPersist?.(BremStorage.flushStorage?.());
-          setSettlementWeekFilters(p, period);
-          if (clearPreview) clearSettlementPreview(p);
-          renderSettlements();
-          renderSettlementUploadLogs(p);
-          renderCalls();
-          showToast('동일한 파일이 이미 반영되어 있어 중복 적용을 건너뛰었습니다.');
+          const savedRows = await fetchDailySettlementSavedRows(period, p);
+          const savedIds = new Set((savedRows || []).map(row => String(row.driver_id || '').trim()).filter(Boolean));
+          missingSaved = settlementRecordsRequiringSave(appliedRecords)
+            .filter(record => !savedIds.has(String(record.driverId || '').trim()));
         } catch (error) {
-          console.error('[BREM] settlement duplicate skip save failed:', error);
-          showToast(error.message || '중복 기록 저장에 실패했습니다.');
+          console.warn('[BREM] duplicate settlement recheck skipped:', error?.message || error);
         }
-        return { ok: false, duplicate: true };
+        if (missingSaved.length) {
+          if (!silent) {
+            showToast(`이미 반영된 파일이지만 저장 누락 ${missingSaved.length}명이 있어 다시 반영합니다.`);
+          }
+        } else {
+          const duplicatePatch = {
+            status: 'duplicate_skipped',
+            contentHash,
+            matchedRecords: appliedRecords,
+            appliedRecords,
+            unmatchedRecords: serializeSettlementLogRecords(unmatched),
+            unmatchedCount: unmatched.length,
+            totalDeliveryAmount,
+            totalOrderCount: appliedRecords.reduce((sum, row) => sum + Number(row.orderCount || 0), 0),
+            matchedCount: appliedRecords.length,
+            fileName: sourceFileName,
+            appliedAt: new Date().toISOString(),
+            duplicateOfLogId: duplicateCheck.existingLog?.id || '',
+            skipReason: '동일 파일이 이미 반영된 업로드 기록이 있습니다.'
+          };
+
+          if (uploadLogId) {
+            BremStorage.settlementUploadLogs.update(uploadLogId, duplicatePatch);
+          } else {
+            recordDailySettlementUploadLog(p, {
+              fileName: sourceFileName,
+              period,
+              ...duplicatePatch
+            });
+          }
+
+          try {
+            await BremStorage.awaitPersist?.(BremStorage.flushStorage?.());
+            setSettlementWeekFilters(p, period);
+            if (clearPreview) clearSettlementPreview(p);
+            renderSettlements();
+            renderSettlementUploadLogs(p);
+            renderCalls();
+            showToast('동일한 파일이 이미 반영되어 있어 중복 적용을 건너뛰었습니다.');
+          } catch (error) {
+            console.error('[BREM] settlement duplicate skip save failed:', error);
+            showToast(error.message || '중복 기록 저장에 실패했습니다.');
+          }
+          return { ok: false, duplicate: true };
+        }
       }
     }
 
