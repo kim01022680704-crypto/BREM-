@@ -614,6 +614,26 @@ const BremTaxInvoiceAdmin = (function () {
     });
   }
 
+  const COUPANG_CITIES = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'];
+
+  // 계산서 C열 `부산_북구중앙(Z)` 와 정산서 파일 `119컴퍼니_울산_북구중앙(Z)_…` 의 도시를 읽는다.
+  function coupangCityOf(value) {
+    const parts = String(value || '')
+      .replace(/\.(xlsx|xls)$/i, '')
+      .split(/[\s_\-–—+]+/)
+      .map(part => part.replace(/\(Z\)$/i, '').trim())
+      .filter(Boolean);
+    return parts.find(part => COUPANG_CITIES.includes(part)) || '';
+  }
+
+  function coupangCompanyOf(value) {
+    const raw = String(value || '').replace(/\s+/g, '');
+    if (!raw) return '';
+    if (/배달연합|이글스/.test(raw)) return 'eagles';
+    if (/119/.test(raw)) return '119';
+    return '';
+  }
+
   function weeklyCoupangKeys(weekStart) {
     const entries = [];
     const weekly = window.BremWeeklySettlement;
@@ -639,19 +659,42 @@ const BremTaxInvoiceAdmin = (function () {
         const compacts = names
           .map(name => settlementParts(name).compact)
           .filter(compact => compact.length >= 4);
+        const cities = new Set();
+        const companies = new Set();
+        const cityFromRegion = coupangCityOf(item.region);
+        if (cityFromRegion) cities.add(cityFromRegion);
+        names.forEach(name => {
+          const city = coupangCityOf(name);
+          const company = coupangCompanyOf(name);
+          if (city) cities.add(city);
+          if (company) companies.add(company);
+        });
         if (!regionTokens.size && !compacts.length) return;
-        entries.push({ regionTokens: [...regionTokens], compacts });
+        entries.push({
+          regionTokens: [...regionTokens],
+          compacts,
+          cities: [...cities],
+          companies: [...companies]
+        });
       });
     });
     return entries;
   }
 
-  function settlementNameMatches(name, entries) {
+  function settlementNameMatches(name, entries, invoiceFileName) {
     const id = settlementParts(name);
     if (!id.compact || !entries?.length) return false;
+    const lineCity = coupangCityOf(name);
+    const lineCompany = coupangCompanyOf(invoiceFileName);
     return entries.some(entry => {
-      if (entry.compacts.includes(id.compact)) return true;
-      return entry.regionTokens.some(token => id.compact === token || id.tokens.includes(token));
+      const regionHit = entry.compacts.includes(id.compact)
+        || entry.regionTokens.some(token => id.compact === token || id.tokens.includes(token));
+      if (!regionHit) return false;
+      // 같은 지역명이라도 도시가 다르면 다른 정산서다. 부산_북구중앙(Z) ≠ 울산 북구중앙(Z).
+      if (lineCity && entry.cities?.length && !entry.cities.includes(lineCity)) return false;
+      // 같은 도시·지역이라도 119 정산서에 배달연합 계산서를 더하지 않는다.
+      if (lineCompany && entry.companies?.length && !entry.companies.includes(lineCompany)) return false;
+      return true;
     });
   }
 
@@ -669,7 +712,7 @@ const BremTaxInvoiceAdmin = (function () {
 
   function coupangLineRows(file, keySet) {
     const lines = Array.isArray(file?.lines) ? file.lines : [];
-    const matched = lines.filter(line => settlementNameMatches(line?.name, keySet));
+    const matched = lines.filter(line => settlementNameMatches(line?.name, keySet, file?.fileName));
     if (matched.length) {
       return matched.map(line => ({
         ...line,
@@ -767,7 +810,7 @@ const BremTaxInvoiceAdmin = (function () {
       .reduce((sum, file) => {
         const lines = Array.isArray(file.lines) ? file.lines : [];
         if (!lines.length) return sum;
-        return sum + lines.filter(line => !settlementNameMatches(line.name, keySet)).length;
+        return sum + lines.filter(line => !settlementNameMatches(line.name, keySet, file.fileName)).length;
       }, 0);
   }
 

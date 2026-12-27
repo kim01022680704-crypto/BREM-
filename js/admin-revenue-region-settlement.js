@@ -313,6 +313,74 @@
     return yearAt > 0 ? String(parts[yearAt - 1] || '').trim() : '';
   }
 
+  const COUPANG_CITIES = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'];
+
+  function coupangCityOf(value) {
+    const parts = String(value || '')
+      .replace(/\.(xlsx|xls)$/i, '')
+      .split(/[\s_\-–—+]+/)
+      .map(part => part.replace(/\(Z\)$/i, '').trim())
+      .filter(Boolean);
+    return parts.find(part => COUPANG_CITIES.includes(part)) || '';
+  }
+
+  function settlementFileNames(record) {
+    return [
+      record?.fileName,
+      ...(Array.isArray(record?.fileNames) ? record.fileNames : []),
+      ...(Array.isArray(record?.sourceParts) ? record.sourceParts.map(part => part?.fileName || part?.label) : [])
+    ].map(name => String(name || '').trim()).filter(Boolean);
+  }
+
+  function settlementRegionKeys(record) {
+    const keys = new Set();
+    const add = value => {
+      const key = regionCompareKey(value);
+      if (key) keys.add(key);
+    };
+    add(record?.region);
+    settlementFileNames(record).forEach(name => add(coupangFileRegion(name)));
+    return keys;
+  }
+
+  // 계산서 줄의 도시·회사가 이번 주 정산서 파일과 같을 때만 붙인다.
+  // 울산_북구중앙(Z)는 울산 정산서에, 부산_북구중앙(Z)는 붙이지 않는다.
+  // 배달연합 양산동부 줄은 119 양산동부 정산서에 더하지 않는다.
+  function coupangInvoiceFitsWeek(line, region) {
+    const week = state.weekStart || weekStartKey();
+    const settlements = settlementsForWeek(week);
+    if (!settlements.length) return true;
+    const key = regionCompareKey(region);
+    if (!key) return true;
+    const related = settlements.filter(record => settlementRegionKeys(record).has(key));
+    if (!related.length) return true;
+    const lineCity = coupangCityOf(line?.label) || coupangCityOf(line?.fileName);
+    const lineCompany = companyTagFromFile(line?.fileName);
+    if (lineCity) {
+      const cities = new Set();
+      related.forEach(record => {
+        const fromRegion = coupangCityOf(record?.region);
+        if (fromRegion) cities.add(fromRegion);
+        settlementFileNames(record).forEach(name => {
+          const city = coupangCityOf(name);
+          if (city) cities.add(city);
+        });
+      });
+      if (cities.size && !cities.has(lineCity)) return false;
+    }
+    if (lineCompany) {
+      const companies = new Set();
+      related.forEach(record => {
+        settlementFileNames(record).forEach(name => {
+          const company = companyTagFromFile(name);
+          if (company) companies.add(company);
+        });
+      });
+      if (companies.size && !companies.has(lineCompany)) return false;
+    }
+    return true;
+  }
+
   function regionWithCompany(region, company) {
     const base = stripCompanySuffix(region);
     if (!base || !company) return base;
@@ -1438,6 +1506,7 @@
       const region = (line?.kind === 'baemin'
         ? (matchRegionByFileName(fileName, names, {}) || matchRegionByLabel(label, names, {}))
         : matchRegionByLabel(label, names, {})) || '';
+      if (region && line?.kind !== 'baemin' && !coupangInvoiceFitsWeek(line, region)) return;
       const canon = region ? (canonicalRegionLabel(region) || region) : '';
       const supplyPaid = Math.round(Number(line?.supplyPaid) || 0);
       const vat = Math.round(Number(line?.vat) || 0);

@@ -597,6 +597,96 @@ const splitZed = splitInvoice.rows.find(row => row.region === '남구중앙(Z)')
 check('이글스 실지급은 남구중앙만', splitPlain?.supplyPaid, 17397773);
 check('119 실지급은 남구중앙(Z)만', splitZed?.supplyPaid, 31020971);
 
+console.log('\n[7d] 같은 지역명이라도 도시·회사가 다르면 계산서를 더하지 않는다');
+window.BremDirectSettlementCalc.recordMatchesWeek = (record, week) => (
+  String(record?.startDate || '').slice(0, 10) === String(week || '').slice(0, 10)
+);
+window.BremStorage.weeklySettlements.getAll = () => [
+  {
+    id: 'ulsan-buk',
+    region: '북구중앙(Z)',
+    platform: 'coupang',
+    startDate: '2026-12-16',
+    fileName: '119컴퍼니_울산_북구중앙(Z)_2026_12-4.xlsx'
+  },
+  {
+    id: 'busan-jingu',
+    region: '진구중앙',
+    platform: 'coupang',
+    startDate: '2026-12-16',
+    fileName: '119컴퍼니_부산_진구중앙_2026_12-4.xlsx'
+  },
+  {
+    id: 'yangsan-east',
+    region: '양산동부(Z)',
+    platform: 'coupang',
+    startDate: '2026-12-16',
+    fileName: '119컴퍼니_경남_양산동부(Z)_2026_12-4.xlsx'
+  },
+  {
+    id: 'buk-nambu',
+    region: '북구남부(Z)',
+    platform: 'coupang',
+    startDate: '2026-12-16',
+    fileName: '배달연합_울산_북구남부(Z)_2026_12-4.xlsx'
+  }
+];
+M.setWeekStart('2026-12-16');
+const cityInvoice = M.groupInvoiceLines([
+  {
+    kind: 'coupang',
+    label: '울산_북구중앙(Z)',
+    fileName: '119컴퍼니_Request+for+electronic+tax+invoice_2026_12-4.xlsx',
+    supplyPaid: 1049146,
+    vat: 97728
+  },
+  {
+    kind: 'coupang',
+    label: '부산_북구중앙(Z)',
+    fileName: '119컴퍼니_Request+for+electronic+tax+invoice_2026_12-4.xlsx',
+    supplyPaid: 11595991,
+    vat: 1088221
+  },
+  {
+    kind: 'coupang',
+    label: '부산_진구중앙',
+    fileName: '119컴퍼니_Request+for+electronic+tax+invoice_2026_12-4.xlsx',
+    supplyPaid: 2000000,
+    vat: 180000
+  },
+  {
+    kind: 'coupang',
+    label: '경남_양산동부(Z)',
+    fileName: '119컴퍼니_Request+for+electronic+tax+invoice_2026_12-4.xlsx',
+    supplyPaid: 10254140,
+    vat: 956267
+  },
+  {
+    kind: 'coupang',
+    label: '경남_양산동부(Z)',
+    fileName: '배달연합_Request+for+electronic+tax+invoice_2026_12-4.xlsx',
+    supplyPaid: 5890,
+    vat: 535
+  },
+  {
+    kind: 'coupang',
+    label: '울산_북구남부(Z)',
+    fileName: '배달연합_Request+for+electronic+tax+invoice_2026_12-4.xlsx',
+    supplyPaid: 1522753,
+    vat: 141437
+  }
+], ['북구중앙(Z)', '진구중앙', '양산동부(Z)', '북구남부(Z)']);
+const cityBuk = cityInvoice.rows.find(row => row.region === '북구중앙(Z)');
+const cityJingu = cityInvoice.rows.find(row => row.region === '진구중앙');
+const cityYangsan = cityInvoice.rows.find(row => row.region === '양산동부(Z)');
+const cityNambu = cityInvoice.rows.find(row => row.region === '북구남부(Z)');
+check('울산 북구중앙만 붙는다', cityBuk?.supplyPaid, 1049146);
+check('부산 북구중앙은 울산 정산서에 안 붙는다', cityInvoice.rows.some(row => row.region === '부산_북구중앙(Z)'), 'false');
+check('부산 진구중앙은 부산 정산서에 붙는다', cityJingu?.supplyPaid, 2000000);
+check('119 양산동부만 붙는다', cityYangsan?.supplyPaid, 10254140);
+check('배달연합 북구남부는 그대로 붙는다', cityNambu?.supplyPaid, 1522753);
+check('다른 도시·회사 줄은 미매칭으로 남지 않는다', cityInvoice.missed, 0);
+
 console.log('\n[8] 소진율 (최종입금+선정산)÷(실지급−부가세)');
 // 실지급 100만, 부가세 10만 → 기준 90만. 최종+선정산 90만 → 정확히 100%
 const u100 = M.usageRatio(1000000, 100000, 850000, 50000);
