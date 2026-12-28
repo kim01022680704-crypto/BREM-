@@ -248,9 +248,24 @@ const BremDirectAdjustmentAdmin = (function () {
     return state.week;
   }
 
+  function settlementRegionLabel(record) {
+    const labeled = window.BremCoupangRegion?.coupangSettlementRegionLabel?.(record)
+      || String(record?.region || '');
+    const region = String(record?.region || '').trim();
+    if (labeled && labeled !== region) return labeled;
+    const settlementId = String(record?.settlementId || '').trim();
+    if (!settlementId || !window.BremStorage?.weeklySettlements?.getById) return labeled;
+    const channel = record?.channel === 'direct' || record?.channel === 'bro' ? record.channel : undefined;
+    const settlement = window.BremStorage.weeklySettlements.getById(settlementId, channel)
+      || window.BremStorage.weeklySettlements.getById(settlementId);
+    if (!settlement) return labeled;
+    return window.BremCoupangRegion?.coupangSettlementRegionLabel?.(settlement) || labeled;
+  }
+
   function settlementOptionLabel(record) {
     const riders = Array.isArray(record.riders) ? record.riders.length : 0;
-    const region = record.region ? ` · ${record.region}` : '';
+    const regionLabel = settlementRegionLabel(record);
+    const region = regionLabel ? ` · ${regionLabel}` : '';
     return `${formatDate(record.startDate)} ~ ${formatDate(record.endDate)}${region} · ${riders}명`;
   }
 
@@ -836,7 +851,7 @@ const BremDirectAdjustmentAdmin = (function () {
     }
     const total = entries.reduce((sum, [, info]) => sum + Number(info?.amount || 0), 0);
     const message = [
-      `${formatDate(settlement.startDate)} ~ ${formatDate(settlement.endDate)}${settlement.region ? ` · ${settlement.region}` : ''} 정산서의`,
+      `${formatDate(settlement.startDate)} ~ ${formatDate(settlement.endDate)}${settlementRegionLabel(settlement) ? ` · ${settlementRegionLabel(settlement)}` : ''} 정산서의`,
       `${cfg.label} ${entries.length}명 · ${formatNumber(total)}원을 모두 지웁니다.`,
       '',
       '되돌릴 수 없습니다. 계속하시겠습니까?'
@@ -905,7 +920,7 @@ const BremDirectAdjustmentAdmin = (function () {
       return `
       <tr class="${isActive ? 'direct-registry-active' : ''}">
         <td>${isActive ? '<strong>선택됨</strong>' : ''}</td>
-        <td>${escapeHtml(formatDate(row.record.startDate))} ~ ${escapeHtml(formatDate(row.record.endDate))}${row.record.region ? ` · ${escapeHtml(row.record.region)}` : ''}</td>
+        <td>${escapeHtml(formatDate(row.record.startDate))} ~ ${escapeHtml(formatDate(row.record.endDate))}${settlementRegionLabel(row.record) ? ` · ${escapeHtml(settlementRegionLabel(row.record))}` : ''}</td>
         <td>${escapeHtml(row.record.fileName || '-')}</td>
         <td class="weekly-amount-cell">${has || row.promotionCount ? `${formatNumber(row.promotionCount)}명 · ${formatNumber(row.promotionTotal)}` : '-'}</td>
         <td class="weekly-amount-cell">${has || row.otherCount ? `${formatNumber(row.otherCount)}명 · ${formatNumber(row.otherTotal)}` : '-'}</td>
@@ -1207,7 +1222,7 @@ const BremDirectAdjustmentAdmin = (function () {
     const warnings = [];
     if (plan.sameSettlementGroups.length) {
       const names = plan.sameSettlementGroups
-        .map(group => escapeHtml(group[0].region || group[0].settlementId || '-'))
+        .map(group => escapeHtml(settlementRegionLabel(group[0]) || group[0].settlementId || '-'))
         .join(', ');
       warnings.push(`같은 정산서에서 저장본을 2건 이상 선택했습니다 (${names}). 같은 기사 금액이 두 번 더해집니다.`);
     }
@@ -1289,7 +1304,7 @@ const BremDirectAdjustmentAdmin = (function () {
         <td>${badge}</td>
         <td>${platformLabel(item.platform)}<span class="promotion-channel-badge ${erpChannelOf(item) === 'direct' ? 'is-direct' : 'is-bro'}">${escapeHtml(erpChannelLabel(item))}</span></td>
         <td>${escapeHtml(item.settlementLabel || formatDate(item.startDate))}</td>
-        <td>${escapeHtml(item.region || '-')}</td>
+        <td>${escapeHtml(settlementRegionLabel(item) || '-')}</td>
         <td class="weekly-amount-cell">${formatNumber(riderCount)}</td>
         <td class="weekly-amount-cell">${formatNumber(total)}${attachNote}</td>
         <td>${escapeHtml(conditions || '-')}</td>
@@ -1735,7 +1750,7 @@ const BremDirectAdjustmentAdmin = (function () {
         const mark = `${record.id}|${driverId}`;
         const amount = Math.round(Number(entry?.amount || 0));
         if (!amount || counted.has(mark)) return;
-        const region = compactRegionLabel({ region: record.region, settlementLabel: record.region || record.id });
+        const region = compactRegionLabel({ region: settlementRegionLabel(record), settlementLabel: settlementRegionLabel(record) || record.id });
         const leftoverKey = `${settlementWeek(record)}|${record.platform}|${region}`;
         const cur = leftoverByKey.get(leftoverKey) || {
           week: settlementWeek(record),
@@ -2274,7 +2289,7 @@ const BremDirectAdjustmentAdmin = (function () {
         lines.push('<div class="dwa-row"><span class="dwa-name">등록할 정산서 없음</span><span class="dwa-amt">-</span></div>');
       } else {
         group.forEach(sheet => {
-          const region = sheet.settlement.region || sheet.settlement.fileName || sheet.settlement.id;
+          const region = settlementRegionLabel(sheet.settlement) || sheet.settlement.fileName || sheet.settlement.id;
           lines.push(`<div class="dwa-row"><span class="dwa-name">${escapeHtml(region)} · ${formatNumber(sheet.count)}명</span><span class="dwa-amt">${formatNumber(sheet.total)}원</span></div>`);
         });
       }
@@ -2531,7 +2546,7 @@ const BremDirectAdjustmentAdmin = (function () {
       if (!group.length) return;
       lines.push(`<div class="dwa-row dwa-group"><span class="dwa-name">${platformLabel(plat)}</span><span class="dwa-amt">${formatNumber(plan.placed[plat] || 0)}원</span></div>`);
       group.forEach(sheet => {
-        const region = sheet.settlement.region || sheet.settlement.fileName || sheet.settlement.id;
+        const region = settlementRegionLabel(sheet.settlement) || sheet.settlement.fileName || sheet.settlement.id;
         lines.push(`<div class="dwa-row"><span class="dwa-name">${escapeHtml(region)} · ${formatNumber(sheet.count)}명</span><span class="dwa-amt">${formatNumber(sheet.total)}원</span></div>`);
       });
     });

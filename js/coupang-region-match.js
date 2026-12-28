@@ -14,6 +14,39 @@
     return String(name || '').replace(/\((?:부|대|울)\)/g, '');
   }
 
+  const COUPANG_CITIES = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'];
+
+  /** 파일명·지역명에서 시·도를 읽는다. `119컴퍼니_부산_북구중앙(Z)_…` → 부산 */
+  function coupangCityName(value) {
+    const parts = String(value || '')
+      .replace(/\.(xlsx|xls)$/i, '')
+      .split(/[\s_#\-–—+]+/)
+      .map(part => part.replace(/\(Z\)$/i, '').trim())
+      .filter(Boolean);
+    return parts.find(part => COUPANG_CITIES.includes(part)) || '';
+  }
+
+  /** 쿠팡 정산서 화면용. 지역명 앞에 부산·울산 같은 도시를 붙인다. */
+  function coupangSettlementRegionLabel(record) {
+    const region = String(record?.region || '').trim();
+    if (!region) return '';
+    const platform = String(record?.platform || '').toLowerCase();
+    if (platform && platform !== 'coupang') return region;
+    const sources = [
+      record?.fileName,
+      ...(Array.isArray(record?.fileNames) ? record.fileNames : []),
+      record?.sourceFileName,
+      region
+    ];
+    let city = '';
+    for (const source of sources) {
+      city = coupangCityName(source);
+      if (city) break;
+    }
+    if (!city || region === city || region.startsWith(`${city} `) || region.startsWith(`${city}_`)) return region;
+    return `${city} ${region}`;
+  }
+
   /** 매장명에 들어 있는 시·도. 화면에서만 뒤에 붙인다. */
   function coupangCityMark(name) {
     const compact = String(name || '').replace(/\s+/g, '');
@@ -188,6 +221,8 @@
     displayCoupangRegionLabel,
     visibleCoupangRegionLabel,
     coupangCityMark,
+    coupangCityName,
+    coupangSettlementRegionLabel,
     coupangRegionBranchTag,
     coupangRegionSelectLabel,
     coupangValueBranchTag,

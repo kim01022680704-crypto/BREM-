@@ -2347,15 +2347,22 @@ const BremPromotionApply = (function () {
     return items
       .map(item => {
         const vendorLabel = coupangVendorTagsLabel(item);
+        const regionLabel = (typeof BremCoupangRegion !== 'undefined' && BremCoupangRegion.coupangSettlementRegionLabel)
+          ? (BremCoupangRegion.coupangSettlementRegionLabel(item) || item.region)
+          : item.region;
         return {
           id: item.id,
           weekStart: item.weekStart,
+          platform: item.platform,
           region: item.region,
+          regionLabel,
+          fileName: item.fileName,
+          fileNames: item.fileNames,
           vendorLabel,
           startDate: item.startDate,
           endDate: item.endDate,
           matchedNamesLabel: item.matchedNamesLabel,
-          label: [item.region, vendorLabel, item.matchedNamesLabel, `(${item.startDate}~${item.endDate})`]
+          label: [regionLabel, vendorLabel, item.matchedNamesLabel, `(${item.startDate}~${item.endDate})`]
             .filter(Boolean)
             .join(' · ')
         };

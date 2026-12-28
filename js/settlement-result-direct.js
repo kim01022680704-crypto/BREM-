@@ -218,9 +218,15 @@ const BremSettlementResultDirect = (function () {
     return window.BremWeeklySettlement?.formatPartBadge?.(record) || '';
   }
 
+  function settlementRegionLabel(record) {
+    return window.BremCoupangRegion?.coupangSettlementRegionLabel?.(record)
+      || String(record?.region || '');
+  }
+
   function settlementOptionLabel(record) {
     const riders = Array.isArray(record.riders) ? record.riders.length : 0;
-    const region = record.region ? ` · ${record.region}` : '';
+    const regionLabel = settlementRegionLabel(record);
+    const region = regionLabel ? ` · ${regionLabel}` : '';
     const part = partBadge(record);
     const partText = part ? ` · ${part}` : '';
     const platformKo = recordPlatform(record) === 'coupang' ? '쿠팡' : '배민';
@@ -319,7 +325,7 @@ const BremSettlementResultDirect = (function () {
     const ok = window.confirm(
       `${platform} 정산서를 삭제할까요?\n`
       + `${formatDate(settlement.startDate)} ~ ${formatDate(settlement.endDate)}`
-      + `${settlement.region ? ` · ${settlement.region}` : ''} · ${riders}명\n\n`
+      + `${settlementRegionLabel(settlement) ? ` · ${settlementRegionLabel(settlement)}` : ''} · ${riders}명\n\n`
       + '주정산서·업로드 기록·이 정산서에 등록한 BREM프로모션/기타지급도 함께 지워집니다.\n'
       + '최종입금에서도 사라지고, 「주정산서 업로드 (직계약)」에서 처음부터 다시 올릴 수 있습니다.'
     );
@@ -1351,7 +1357,7 @@ const BremSettlementResultDirect = (function () {
     if (!negatives.length) { showToast('마이너스(총지급액<0)인 기사가 없습니다.'); return; }
     const { bySettlement, retro } = buildNegativeFixPlans(negatives);
     const applied = await applyNegativeFixPlans(settlementWeek(settlement), bySettlement, retro, {
-      scopeLabel: `${platformKo(settlement.platform)} · ${settlement.region || settlement.id}`,
+      scopeLabel: `${platformKo(settlement.platform)} · ${settlementRegionLabel(settlement) || settlement.id}`,
       recompute: () => computeRows()
     });
     if (applied) {

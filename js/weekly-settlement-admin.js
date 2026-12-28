@@ -993,8 +993,8 @@ const BremWeeklySettlementAdmin = (function () {
     const zSaved = (toSavePreview.riders || []).filter(r => r.amounts?.useSheetPayout).length;
     showToast(
       zSaved
-        ? `${toSavePreview.region} · ${toSavePreview.riders.length}명 저장 (Z지급 ${zSaved}명 포함)`
-        : `${toSavePreview.region} · 매칭 ${toSavePreview.riders.length}명 저장 완료`
+        ? `${window.BremCoupangRegion?.coupangSettlementRegionLabel?.(toSavePreview) || toSavePreview.region} · ${toSavePreview.riders.length}명 저장 (Z지급 ${zSaved}명 포함)`
+        : `${window.BremCoupangRegion?.coupangSettlementRegionLabel?.(toSavePreview) || toSavePreview.region} · 매칭 ${toSavePreview.riders.length}명 저장 완료`
     );
     } finally {
       savingKeys.delete(guardKey);
@@ -1522,7 +1522,7 @@ const BremWeeklySettlementAdmin = (function () {
       return `
       <tr>
         <td>${periodLabel}</td>
-        <td>${escapeHtml(record.region || '-')}</td>
+        <td>${escapeHtml(window.BremCoupangRegion?.coupangSettlementRegionLabel?.(record) || record.region || '-')}</td>
         <td>${escapeHtml(record.rawName || record.name)}</td>
         <td>${escapeHtml(idValue)}</td>
         <td>${formatNumber(record.orderCount)}</td>
@@ -1767,7 +1767,7 @@ const BremWeeklySettlementAdmin = (function () {
         ${mergeCell}
         <td>${formatDate(item.weekStart)} ~ ${formatDate(item.weekEnd)}</td>
         <td>${formatPartCell(item)}</td>
-        <td>${escapeHtml(item.region || '-')}</td>
+        <td>${escapeHtml(window.BremCoupangRegion?.coupangSettlementRegionLabel?.(item) || item.region || '-')}</td>
         <td>${periodLabel}</td>
         <td>${escapeHtml(item.fileName || '-')} ${formatCallFeeLogBadge(resolveWeeklyLogCallFeeUnit(item), ch === 'direct')}</td>
         <td>${escapeHtml(uploadLogStatusLabel(item.status))}</td>
@@ -1813,7 +1813,7 @@ const BremWeeklySettlementAdmin = (function () {
       showToast('선택한 정산서를 찾지 못했습니다.');
       return;
     }
-    const labels = records.map(item => item.region || item.fileName || item.id).join('\n+ ');
+    const labels = records.map(item => window.BremCoupangRegion?.coupangSettlementRegionLabel?.(item) || item.region || item.fileName || item.id).join('\n+ ');
     const mergeHelp = platform === 'coupang'
       ? '쿠팡ID(ERP ID)가 같은 사람은 콜수·배달료·보험·세금을 더합니다. 그 기사에 배민ID가 있으면 같이 붙습니다. 상세에서 항목별 합산을 볼 수 있습니다.'
       : '같은 기사는 콜수·배달료를 더하고, 표기는 지역A + 지역B 로 남습니다.';
@@ -1870,7 +1870,7 @@ const BremWeeklySettlementAdmin = (function () {
           ? '<p>콜수수료 반영: <strong>차감 없음 (0원)</strong></p>'
           : `<p>콜수수료 반영: <strong>${formatNumber(detailCallFeeTotal)}원 차감</strong>${detailCallFeeUnit == null ? '' : ` (${formatNumber(detailCallFeeUnit)}원/콜 × ${formatNumber(detailCallCount)}콜)`}</p>`))
       : '';
-    $('#weeklySettlementDetailTitle').textContent = `${platformLabel(record.platform)} · ${record.region}${channelLabel}`;
+    $('#weeklySettlementDetailTitle').textContent = `${platformLabel(record.platform)} · ${window.BremCoupangRegion?.coupangSettlementRegionLabel?.(record) || record.region}${channelLabel}`;
     $('#weeklySettlementDetailMeta').innerHTML = `
       <p>정산기간: <strong>${escapeHtml(period.startDate)} ~ ${escapeHtml(period.endDate)}</strong> (수~화 7일)</p>
       <p>매칭 ${formatNumber(record.summary.matchedRiders)}명: <strong>${escapeHtml(record.matchedNamesLabel || '-')}</strong></p>

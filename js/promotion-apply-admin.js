@@ -1416,7 +1416,21 @@ const BremPromotionApplyAdmin = (function () {
       if (total) count = `${total}명`;
     }
     const period = item?.startDate && item?.endDate ? `${item.startDate}~${item.endDate}` : '';
-    return [item?.region, item?.vendorLabel, count, period].filter(Boolean).join(' · ');
+    const regionLabel = item?.regionLabel
+      || window.BremCoupangRegion?.coupangSettlementRegionLabel?.(item)
+      || item?.region;
+    return [regionLabel, item?.vendorLabel, count, period].filter(Boolean).join(' · ');
+  }
+
+  function savedResultRegionLabel(item) {
+    const settlementId = String(item?.settlementId || '').trim();
+    if (settlementId && !settlementId.includes('|')) {
+      const settlement = BremStorage.weeklySettlements.getById(settlementId, item?.channel)
+        || BremStorage.weeklySettlements.getById(settlementId);
+      const labeled = window.BremCoupangRegion?.coupangSettlementRegionLabel?.(settlement);
+      if (labeled) return labeled;
+    }
+    return String(item?.region || '').trim();
   }
 
   function settlementOptionHtml(item) {
@@ -1795,7 +1809,7 @@ const BremPromotionApplyAdmin = (function () {
       <tr>
         <td>${escapeHtml(BremPlatforms.label(item.platform))}<span class="promotion-channel-badge ${item.channel === 'direct' ? 'is-direct' : 'is-bro'}">${escapeHtml(channelLabel(item.channel))}</span>${item.slaApplyAll ? '<span class="promotion-sla-tag">SLA시간</span>' : (Number(item.slaApplyCount || 0) > 0 || item.slaApply ? `<span class="promotion-sla-tag">SLA ${formatNumber(item.slaApplyCount || 0)}명</span>` : '')}</td>
         <td>${escapeHtml(weekLabel)}</td>
-        <td>${escapeHtml(item.region || '-')}</td>
+        <td>${escapeHtml(savedResultRegionLabel(item) || '-')}</td>
         <td>${escapeHtml(item.startDate)} ~ ${escapeHtml(item.endDate)}</td>
         <td>${formatNumber(item.summary?.riderCount)}명</td>
         <td>${formatMoney(item.summary?.totalPromotionAmount)}</td>
@@ -2157,7 +2171,7 @@ const BremPromotionApplyAdmin = (function () {
     }
     const label = [
       BremPlatforms.label(record.platform),
-      record.region || '-',
+      savedResultRegionLabel(record) || '-',
       `${record.startDate} ~ ${record.endDate}`,
       `저장일 ${String(record.savedAt).slice(0, 10)}`
     ].join(' · ');
@@ -2256,11 +2270,14 @@ const BremPromotionApplyAdmin = (function () {
           const riders = Array.isArray(record?.riders) ? record.riders : [];
           const keys = new Set(riders.map(riderPersonKey).filter(Boolean));
           const calls = riders.reduce((sum, rider) => sum + riderSettlementCalls(rider), 0);
+          const regionLabel = window.BremCoupangRegion?.coupangSettlementRegionLabel?.(record || item)
+            || String(item.region || '').trim()
+            || '지역없음';
           list.push({
             id: item.id,
             channel,
             platform: item.platform,
-            region: String(item.region || '').trim() || '지역없음',
+            region: regionLabel,
             people: riders.length,
             calls,
             keys
