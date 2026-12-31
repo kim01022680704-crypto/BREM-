@@ -541,33 +541,43 @@
         return row;
       })
     ];
-    // 2시트: 은행 이체용 (최종입금과 동일 형식). 신청금액 · 받는사람=예금주 · 비고=ERP ID
-    const transfer = [
-      ['입금은행', '입금계좌번호', '신청금액', '받는사람', '비고'],
-      ...list.map(item => {
-        const driver = resolveDriver(item);
-        return [
-          String(item.bankName || driver?.bankName || '').trim(),
-          String(item.accountNumber || driver?.accountNumber || '').trim(),
-          Number(item.amount) || 0,
-          String(item.accountHolder || driver?.accountHolder || item.driverName || '').trim(),
-          erpIdOf(item, driver)
-        ];
-      })
-    ];
-    const worksheet = window.XLSX.utils.aoa_to_sheet(data);
-    const transferSheet = window.XLSX.utils.aoa_to_sheet(transfer);
-    for (let r = 1; r < transfer.length; r += 1) {
-      const cell = transferSheet[window.XLSX.utils.encode_cell({ r, c: 1 })];
-      if (cell && cell.v !== undefined && cell.v !== '') {
-        cell.t = 's';
-        cell.v = String(cell.v);
-        cell.z = '@';
+    // 은행 이체용 시트 (최종입금과 동일 형식). 신청금액 · 받는사람=예금주 · 비고=ERP ID
+    const buildTransferSheet = items => {
+      const transfer = [
+        ['입금은행', '입금계좌번호', '신청금액', '받는사람', '비고'],
+        ...items.map(item => {
+          const driver = resolveDriver(item);
+          return [
+            String(item.bankName || driver?.bankName || '').trim(),
+            String(item.accountNumber || driver?.accountNumber || '').trim(),
+            Number(item.amount) || 0,
+            String(item.accountHolder || driver?.accountHolder || item.driverName || '').trim(),
+            erpIdOf(item, driver)
+          ];
+        })
+      ];
+      const sheet = window.XLSX.utils.aoa_to_sheet(transfer);
+      for (let r = 1; r < transfer.length; r += 1) {
+        const cell = sheet[window.XLSX.utils.encode_cell({ r, c: 1 })];
+        if (cell && cell.v !== undefined && cell.v !== '') {
+          cell.t = 's';
+          cell.v = String(cell.v);
+          cell.z = '@';
+        }
       }
-    }
+      return sheet;
+    };
+    const worksheet = window.XLSX.utils.aoa_to_sheet(data);
     const workbook = window.XLSX.utils.book_new();
     window.XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
-    window.XLSX.utils.book_append_sheet(workbook, transferSheet, '입금');
+    // 입금은 쿠팡·배민을 따로 이체하므로 시트를 나눈다.
+    window.XLSX.utils.book_append_sheet(workbook, buildTransferSheet(list.filter(item => item.platform === 'coupang')), '입금_쿠팡');
+    window.XLSX.utils.book_append_sheet(workbook, buildTransferSheet(list.filter(item => item.platform === 'baemin')), '입금_배민');
+    // 플랫폼이 비어 있는 신청이 입금에서 누락되지 않도록 따로 남긴다.
+    const unassigned = list.filter(item => item.platform !== 'coupang' && item.platform !== 'baemin');
+    if (unassigned.length) {
+      window.XLSX.utils.book_append_sheet(workbook, buildTransferSheet(unassigned), '입금_미지정');
+    }
     window.XLSX.writeFile(workbook, filename);
   }
 
